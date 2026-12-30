@@ -12,19 +12,11 @@
 
 ## 安装与运行
 
-本服务为单文件本地运行，不通过 `uvx` 分发。目录内已附带 `.venv`（含 `mcp` 依赖），直接复用即可：
+本服务为单文件本地运行，不通过 `uvx` 分发，不创建虚拟环境，直接使用系统 Python：
 
 ```bash
 cd android_root_adb
-.venv/Scripts/python.exe android_root_mcp.py
-```
-
-若 `.venv` 不可用，自行创建环境：
-
-```bash
-cd android_root_adb
-python -m venv .venv
-.venv/Scripts/python.exe -m pip install mcp
+python android_root_mcp.py
 ```
 
 服务通过 stdio 通信，由 MCP 客户端拉起，不需要手动常驻运行。
@@ -37,14 +29,14 @@ python -m venv .venv
 {
   "mcpServers": {
     "android-root-adb": {
-      "command": "D:\\code\\mcp\\android_root_adb\\.venv\\Scripts\\python.exe",
+      "command": "python",
       "args": ["D:\\code\\mcp\\android_root_adb\\android_root_mcp.py"]
     }
   }
 }
 ```
 
-也可将 `command` 改为 `python` 或虚拟环境解释器的绝对路径，按实际部署位置调整。
+`command` 直接使用 `python`，需保证该命令在 MCP 客户端进程的 `PATH` 中可用；如需固定解释器，可改为 Python 的绝对路径。
 
 ## 工具说明
 

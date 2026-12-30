@@ -3,6 +3,7 @@ import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from collections import Counter
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ImageContent, TextContent
 
@@ -31,23 +32,19 @@ def get_window_state() -> dict:
   }
 
 
-@mcp.tool()
-def inspect_screen() -> dict:
-  """获取当前手机窗口状态以及精简后的屏幕控件树（含文字、ID、是否可点击、中心点坐标）。操作界面前优先调用此工具。"""
-  state = get_window_state()
+def dump_ui_elements() -> list[dict]:
   xml_str = run_su(
       "uiautomator dump /data/local/tmp/ui.xml >/dev/null && cat"
       " /data/local/tmp/ui.xml"
   )
   start = xml_str.find("<?xml")
   if start == -1:
-    return {
-        "window": state,
-        "ui_elements": [],
-        "note": "控件树为空，可能是自绘画面或加载中，可尝试 screenshot",
-    }
+    return []
+  try:
+    root = ET.fromstring(xml_str[start:])
+  except ET.ParseError:
+    return []
 
-  root = ET.fromstring(xml_str[start:])
   elements = []
   for node in root.iter("node"):
     text = node.attrib.get("text", "").strip()
@@ -70,13 +67,57 @@ def inspect_screen() -> dict:
           "click": clickable,
           "pos": [(nums[0] + nums[2]) // 2, (nums[1] + nums[3]) // 2],
       })
+  return elements
+
+
+def ui_signature(elements: list[dict]) -> tuple:
+  return tuple(sorted((e["text"], e["desc"], e["id"]) for e in elements))
+
+
+def ui_label(element: dict) -> str:
+  return element["text"] or element["desc"] or element["id"]
+
+
+def ui_diff(before: list[dict], after: list[dict]) -> dict:
+  before_labels = Counter(l for l in map(ui_label, before) if l)
+  after_labels = Counter(l for l in map(ui_label, after) if l)
+  added = list((after_labels - before_labels).elements())
+  removed = list((before_labels - after_labels).elements())
+  return {"added": added[:8], "removed": removed[:8]}
+
+
+def wait_ui_stable(wait_sec: float) -> tuple[list[dict], bool]:
+  deadline = time.time() + max(wait_sec, 0.0)
+  prev = dump_ui_elements()
+  while True:
+    cur = dump_ui_elements()
+    if ui_signature(cur) == ui_signature(prev):
+      return cur, True
+    prev = cur
+    if time.time() >= deadline:
+      return cur, False
+    time.sleep(0.2)
+
+
+@mcp.tool()
+def inspect_screen() -> dict:
+  """获取当前手机窗口状态以及精简后的屏幕控件树（含文字、ID、是否可点击、中心点坐标）。操作界面前优先调用此工具。"""
+  state = get_window_state()
+  elements = dump_ui_elements()
+  if not elements:
+    return {
+        "window": state,
+        "ui_elements": [],
+        "note": "控件树为空，可能是自绘画面或加载中，可尝试 screenshot",
+    }
   return {"window": state, "ui_elements": elements}
 
 
 @mcp.tool()
 def tap_and_verify(x: int, y: int, wait_sec: float = 0.8) -> dict:
-  """点击屏幕坐标 (x, y)，并自动对比点击前后的窗口/Activity变化，判断跳转或弹窗状态。"""
+  """点击屏幕坐标 (x, y)，对比点击前后的窗口/Activity与控件树，判断跳转、弹窗或页内变化。"""
   before = get_window_state()
+  before_ui = dump_ui_elements()
   run_su(f"input tap {x} {y}")
   time.sleep(0.3)
   after = get_window_state()
@@ -87,12 +128,17 @@ def tap_and_verify(x: int, y: int, wait_sec: float = 0.8) -> dict:
     time.sleep(0.2)
     after = get_window_state()
 
+  after_ui, ui_stable = wait_ui_stable(wait_sec)
   jumped = before["top_activity"] != after["top_activity"]
   popup = (not jumped) and (before["focus_window"] != after["focus_window"])
+  changed = ui_signature(before_ui) != ui_signature(after_ui)
   return {
       "clicked": [x, y],
       "jumped_new_page": jumped,
       "popup_or_dialog": popup,
+      "ui_changed": changed,
+      "ui_stable": ui_stable,
+      "ui_diff": ui_diff(before_ui, after_ui) if changed else {"added": [], "removed": []},
       "current_activity": after["top_activity"],
       "current_focus": after["focus_window"],
   }

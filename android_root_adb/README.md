@@ -58,9 +58,9 @@ python -m venv .venv
 
 ### `tap_and_verify(x: int, y: int, wait_sec: float = 0.8) -> dict`
 
-点击屏幕坐标 `(x, y)`，并对比点击前后的窗口/Activity 变化，判断跳转或弹窗状态。
+点击屏幕坐标 `(x, y)`，对比点击前后的窗口/Activity 与控件树变化，判断跳转、弹窗或页内变化。
 
-返回 `clicked`、`jumped_new_page`、`popup_or_dialog`、`current_activity`、`current_focus`。
+返回 `clicked`、`jumped_new_page`（Activity 切换）、`popup_or_dialog`（Activity 未变但焦点窗口变化）、`ui_changed`（控件树 text/desc/id 集合变化，覆盖单 Activity 页内跳转与弹窗）、`ui_stable`（`wait_sec` 内是否等到连续两次控件树一致，`false` 表示仍在加载/动画）、`ui_diff`（`added`/`removed` 各最多 8 条标签）、`current_activity`、`current_focus`。
 
 ### `root_shell(cmd: str) -> str`
 
